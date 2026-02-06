@@ -1,0 +1,938 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>SmashRoach — Full Updated</title>
+<style>
+  :root{
+    --bg:#f6f7f8;
+    --panel:#ffffff;
+    --muted:#666;
+    --accent:#0b74d1;
+    --border:#e6e9ec;
+    --hit-red:#e23b3b;
+    --miss-red:#7a1616;
+    --gold:#c79b00;
+  }
+  html,body{height:100%;margin:0;color:#000;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial;background:var(--bg);overflow:hidden}
+  /* Top bar - centered */
+  .top{display:flex;align-items:center;justify-content:center;padding:12px 14px;border-bottom:1px solid var(--border);background:var(--bg)}
+  .top-inner{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    text-align:center;
+  }
+  .damage-big{font-size:34px;font-weight:800;line-height:1}
+  .perclick{font-size:18px;font-weight:600;color:#000;margin-top:4px;display:block;line-height:1}
+
+  /* Layout */
+  .game{display:grid;grid-template-columns:200px 1fr 380px;gap:12px;padding:12px;height:calc(100vh - 76px)}
+  .panel{background:var(--panel);border:1px solid var(--border);padding:8px;overflow:hidden}
+  .panel h3{margin:0 0 8px 0;font-size:13px}
+  .list{display:flex;flex-direction:column;gap:8px}
+  .row{display:flex;align-items:center;justify-content:space-between;padding:6px 4px;border-top:1px solid #fafafa}
+  .row:first-child{border-top:0}
+  .btn{background:var(--accent);Color:#fff;border:0;padding:6px 8px;cursor:pointer;font-weight:700}
+  .btn:disabled{opacity:0.45;cursor:default}
+  .muted{font-size:12px;color:var(--muted)}
+
+  /* Arena */
+  .arena{background:#fff;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+  .arena-inner{position:relative;width:100%;height:100%;}
+  .hammer{position:absolute;pointer-events:none;will-change:transform,left,top,width,height;transform-origin:0% 50%;z-index:50}
+  .hammer.rest{transition: transform 160ms cubic-bezier(.2,.9,.3,1);transform: rotate(-18deg) translateY(0)}
+  .hammer.down{transition:none;transform: rotate(40deg) translateY(14px) translateX(2px)}
+  .roach{position:absolute;pointer-events:none;will-change:left,top,transform,width,height;transition:left 350ms cubic-bezier(.2,.9,.2,1), top 350ms cubic-bezier(.2,.9,.2,1), transform 150ms linear;z-index:40}
+
+  /* floating popups */
+  .popup-container{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:80}
+  .popup{position:absolute;font-weight:800;font-size:14px;text-shadow:0 1px 0 rgba(255,255,255,0.35);will-change: transform, opacity;}
+  .popup.crit{font-size:28px;font-weight:900;color:#ff8c00;text-shadow:0 2px 0 rgba(255,230,180,0.85);transform:translateY(-6px)}
+  @keyframes floatUp {0%{transform:translateY(0);opacity:1}100%{transform:translateY(-48px);opacity:0}}
+  @keyframes floatDown {0%{transform:translateY(0);opacity:1}100%{transform:translateY(28px);opacity:0}}
+
+  /* Right panel tabs */
+  .tabs{display:flex;gap:6px;margin-bottom:8px}
+  .tabbtn{background:#fff;border:1px solid var(--border);padding:6px 10px;cursor:pointer;font-weight:700}
+  .tabbtn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+
+  /* Shop halves */
+  .shop-container{height:calc(100% - 44px);display:flex;flex-direction:column;gap:6px}
+  .shop-half{height:50%;border:1px solid #f3f6f8;overflow:auto;padding:6px;background:#fff}
+  .shop-half h4{margin:0 0 8px 0;font-size:13px}
+  .hammer-row{display:flex;align-items:center;gap:8px}
+  .hammer-icon{width:36px;height:36px;object-fit:contain;margin-right:6px}
+
+  .tooltip{
+    position:fixed;background:#fff;border:1px solid #ccc;padding:8px;font-size:12px;box-shadow:0 6px 18px rgba(2,10,25,0.08);z-index:2000;max-width:320px;color:#000
+  }
+
+  .right-stats{height:calc(100% - 44px);overflow:auto;padding:6px;background:#fff}
+
+  .save-buttons{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+  .save-area{width:100%;height:280px;border:1px solid #eee;padding:8px;overflow:auto;background:#fafafa;font-family:monospace;font-size:12px;color:#000}
+
+  .footer{padding:8px 12px;font-size:12px;color:var(--muted);border-top:1px solid var(--border);background:var(--bg)}
+
+  @media (max-width:1000px){
+    .game{grid-template-columns:1fr;grid-template-rows:auto 1fr auto;height:auto}
+    .panel{height:200px}
+    .arena{min-height:420px}
+  }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div class="top-inner">
+      <div id="damageTop" class="damage-big">Damage: 0</div>
+      <div id="perClickTop" class="perclick">Per Click: 0</div>
+    </div>
+  </div>
+
+  <main class="game">
+    <aside class="panel" style="min-width:180px">
+      <h3>Power-Ups</h3>
+      <div id="powerUpsList" class="list"></div>
+    </aside>
+
+    <section class="arena" id="arena">
+      <div id="arenaInner" class="arena-inner">
+        <img id="roach" class="roach" src="victim.png" alt="roach" draggable="false" style="left:0;top:0;">
+        <img id="hammer" class="hammer" src="tier-1.png" alt="hammer" draggable="false">
+        <div class="popup-container" id="popupContainer"></div>
+      </div>
+    </section>
+
+    <aside class="panel" style="padding:8px;display:flex;flex-direction:column">
+      <div class="tabs">
+        <button id="tabShop" class="tabbtn active">Shop</button>
+        <button id="tabStats" class="tabbtn">Stats</button>
+        <button id="tabSave" class="tabbtn">Save</button>
+      </div>
+
+      <div id="shopArea" class="shop-container">
+        <div id="upgradesHalf" class="shop-half">
+          <h4>Upgrades</h4>
+          <div id="upgradesList" class="list"></div>
+        </div>
+
+        <div id="hammersHalf" class="shop-half">
+          <h4>Hammers</h4>
+          <div id="hammersList" class="list"></div>
+        </div>
+      </div>
+
+      <div id="statsArea" class="right-stats" style="display:none">
+        <h4>Stats (updates every second)</h4>
+        <div id="statsList" class="list"></div>
+      </div>
+
+      <div id="saveArea" class="right-stats" style="display:none;padding:8px;flex-direction:column">
+        <div class="save-buttons">
+          <button id="btnSave" class="btn">Save</button>
+          <button id="btnExport" class="btn">Export Save</button>
+          <button id="btnImportToggle" class="btn">Import Save</button>
+        </div>
+        <div id="importBox" style="display:none">
+          <div style="margin-bottom:6px;font-size:12px;color:var(--muted)">Paste JSON below then click Import</div>
+          <textarea id="importData" class="save-area" placeholder='{"damageCurrency":...}'></textarea>
+          <div style="margin-top:6px"><button id="btnDoImport" class="btn">Import</button></div>
+        </div>
+        <div style="margin-top:8px;color:var(--muted);font-size:12px">Local saves are stored in your browser (localStorage).</div>
+      </div>
+    </aside>
+  </main>
+
+  <div class="footer">Put images tier-1.png … tier-12.png and victim.png next to this file.</div>
+
+<script>
+/* Full updated single-file game (complete). 
+   - Hammer shop names show "Default Hammer", "Stone Hammer", etc.
+   - Upgrades panel shows only upgrades for currently equipped hammer (named like "Iron Density").
+   - Sequential purchase enforcement for upgrade levels.
+   - Critical popup styling enlarged and orange; victim flashes red and fades over 1.5s on crit.
+   - Auto-equip highest owned hammer at purchase and on init.
+   - Large-number formatting: >= 1,000,000 uses 3 d.p. rounded down with suffixes.
+*/
+
+/* Hammer progression: store both baseName (for upgrade headings) and displayName (for shop) */
+const hammerProgression = [
+  { id:1, baseName:'Wood', displayName:'Wooden Hammer', file:'tier-1.png', baseDamageOriginal: 1, cost:10 },
+  { id:2, baseName:'Stone', displayName:'Stone Hammer', file:'tier-2.png', baseDamageOriginal: 2, cost:0 },
+  { id:3, baseName:'Iron', displayName:'Iron Hammer', file:'tier-3.png', baseDamageOriginal: 3, cost:0 },
+  { id:4, baseName:'Reinforced Iron', displayName:'Reinforced Iron Hammer', file:'tier-4.png', baseDamageOriginal: 5, cost:0 },
+  { id:5, baseName:'Tungsten', displayName:'Tungsten Hammer', file:'tier-5.png', baseDamageOriginal:10, cost:0 },
+  { id:6, baseName:'Diamond', displayName:'Diamond Hammer', file:'tier-6.png', baseDamageOriginal:20, cost:0 },
+  { id:7, baseName:'Red Diamond', displayName:'Red Diamond Hammer', file:'tier-7.png', baseDamageOriginal:50, cost:0 },
+  { id:8, baseName:'Amethyst', displayName:'Amethyst Hammer', file:'tier-8.png', baseDamageOriginal:110, cost:0 },
+  { id:9, baseName:'Black Hole', displayName:'Black Hole Hammer', file:'tier-9.png', baseDamageOriginal:400, cost:0 },
+  { id:10,baseName:'Fire', displayName:'Fire Hammer', file:'tier-10.png', baseDamageOriginal:1000, cost:0 },
+  { id:11,baseName:'Unobtanium', displayName:'Unobtanium Hammer', file:'tier-11.png', baseDamageOriginal:2000, cost:0 },
+  { id:12,baseName:'AlgoMarbler', displayName:'AlgoMarbler Hammer', file:'tier-12.png', baseDamageOriginal:5000, cost:0 }
+];
+
+/* compute costs from click targets (approximation) */
+const cumulativeClicks = {
+  1: 0,
+  2: 500,
+  3: 10500,
+  4: 610500,
+  5: 25610500,
+  6: 795610500,
+  7: 4795610500,
+  8: 72795610500,
+  9: 1062795610500,
+  10: 9562795610500,
+  11: 234562795610500,
+  12: 10234562795610500
+};
+
+function computeTierCosts(){
+  const basePerClick = 1;
+  const costs = [];
+  for (let i=1;i<=hammerProgression.length;i++){
+    const prev = cumulativeClicks[i-1]||0;
+    const delta = (cumulativeClicks[i]||0) - prev;
+    costs.push(Math.max(0, Math.floor(delta * basePerClick)));
+  }
+  return costs;
+}
+const tierCosts = computeTierCosts();
+hammerProgression.forEach((h,i)=> h.cost = tierCosts[i]);
+hammerProgression[0].cost = 10;
+
+/* size purchase costs (first free then scaled) */
+const sizePurchaseCosts = [0,1000,5000,20000,100000,500000,2500000,12500000];
+
+/* Upgrades and powerups */
+const sizeUpgrade = { purchases:0, name:'Hammer Size +10% (also +10% of each hammer original DPC)' };
+const powerUps = [
+  { id:'boost', name:'Boost', desc:'2× damage for 30s', baseCost:200, duration:30000, type:'mult' },
+  { id:'frenzy', name:'Frenzy', desc:'Auto-hit every 250ms for 30s', baseCost:350, duration:30000, type:'frenzy', interval:250 },
+  { id:'discount', name:'Discount', desc:'10% off all shop items for next 50 clicks', baseCost:500, duration:30000, type:'discount', durationClicks:50 },
+  { id:'critboost', name:'Critical Hit', desc:'Every hit is critical (10×) for 30s', baseCost:800, duration:30000, type:'forcecrit' }
+];
+
+/* Per-hammer upgrades definition and multipliers */
+const forgeMultipliers = [0, 0.50, 1.00, 1.50, 2.00, 3.00]; // level 1..5 => +50% ... +300%
+const forgeCostMult = [0,1,2,5,10,50];
+const densityMultipliers = [0, 0.50, 0.75, 0.90];
+const densityCostMult = [0,5,10,20];
+const pierceChance = [0,2,3,5,10,25];
+const pierceCostMult = [0,1,2,5,10,25];
+
+/* state */
+let state = {
+  damageCurrency: 0,
+  totalDamage: 0,
+  equippedIndex: 0,
+  owned: new Set([1]),
+  permanentDamageBonus: 0,
+  multiplier: 1,
+  multiplierTimeout: null,
+  frenzyInterval: null,
+  sizePurchases: 0,
+  discountActive: false,
+  discountClicksRemaining: 0,
+  clicksTotal: 0,
+  hits: 0,
+  misses: 0,
+  forceCrit: false
+};
+powerUps.forEach(p => { state[p.id] = { purchases:0, activeUntil:0 }; });
+
+/* per-hammer upgrades storage */
+const hammerUpgrades = {};
+hammerProgression.forEach(h => {
+  hammerUpgrades[h.id] = { forge:0, density:0, pierce:0, forfeited:false };
+});
+
+/* DOM */
+const damageTopEl = document.getElementById('damageTop');
+const perClickTopEl = document.getElementById('perClickTop');
+const hammerImg = document.getElementById('hammer');
+const roachImg = document.getElementById('roach');
+const arenaInner = document.getElementById('arenaInner');
+const popupContainer = document.getElementById('popupContainer');
+
+const upgradesListEl = document.getElementById('upgradesList');
+const hammersListEl = document.getElementById('hammersList');
+const powerUpsListEl = document.getElementById('powerUpsList');
+const statsListEl = document.getElementById('statsList');
+
+const tabShop = document.getElementById('tabShop');
+const tabStats = document.getElementById('tabStats');
+const tabSave = document.getElementById('tabSave');
+
+const shopArea = document.getElementById('shopArea');
+const statsArea = document.getElementById('statsArea');
+const saveArea = document.getElementById('saveArea');
+
+let arenaRect = null;
+let hammerSize = {width:120,height:120}, roachSize = {width:90,height:90};
+let damageHistory = [];
+
+/* formatting */
+function formatLargeDown(n){
+  if (!isFinite(n)) return '0';
+  const a = Math.abs(n);
+  const scales = [
+    {v:1e15,name:'Quadrillion'},
+    {v:1e12,name:'Trillion'},
+    {v:1e9, name:'Billion'},
+    {v:1e6, name:'Million'}
+  ];
+  for (let i=0;i<scales.length;i++){
+    const s = scales[i];
+    if (a >= s.v){
+      const raw = n / s.v;
+      const floored = Math.floor(raw * 1000) / 1000; // round down to 3 d.p.
+      // convert to fixed 3 decimal places then strip trailing zeros (and trailing dot if needed)
+      const str = floored.toFixed(3).replace(/\.?0+$/,'');
+      return str + ' ' + s.name;
+    }
+  }
+  return null;
+}
+
+function abbrOne(n){
+  const large = formatLargeDown(n);
+  if (large) return large;
+  if (!isFinite(n)) return '0';
+  const a=Math.abs(n);
+  if (a>=1e3) return (n/1e3).toFixed(1)+'k';
+  return String(Math.floor(n));
+}
+function abbrThree(n){
+  const large = formatLargeDown(n);
+  if (large) return large;
+  if (!isFinite(n)) return '0';
+  const a=Math.abs(n);
+  if (a>=1e3) return (n/1e3).toFixed(3)+'k';
+  return String(Math.floor(n));
+}
+function withCommas(n){
+  // <-- CHANGED: format numbers >= 1,000,000 as "xxx.xxx Million/Billion/..."
+  const large = formatLargeDown(n);
+  if (large) return large;
+  if (!isFinite(n)) return '0';
+  return String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+/* ensure arena rect is fresh */
+function ensureArenaRect(){
+  arenaRect = arenaInner.getBoundingClientRect();
+  return arenaRect;
+}
+
+/* computed DPC for current equipped hammer (includes permanent upgrades and forge) */
+function computeHammerDPCForIndex(idx){
+  const base = hammerProgression[idx].baseDamageOriginal;
+  const hId = hammerProgression[idx].id;
+  const forgeLevel = (hammerUpgrades[hId] && hammerUpgrades[hId].forge) || 0;
+  const forgeAdd = forgeMultipliers[forgeLevel] || 0;
+  const sizeFactor = 1 + 0.10 * (sizeUpgrade.purchases);
+  const dmg = Math.floor(base * (1 + forgeAdd) * sizeFactor + state.permanentDamageBonus);
+  return dmg;
+}
+/* convenience wrapper used by UI */
+function computeDisplayDPC(hIdx){ return computeHammerDPCForIndex(hIdx); }
+
+/* get current DPC (includes temporary multiplier and forced crit handling) */
+function getDPC(){
+  const baseDPC = computeHammerDPCForIndex(state.equippedIndex);
+  const cur = Math.floor(baseDPC * state.multiplier);
+  return { current: cur, original: baseDPC };
+}
+
+/* update top bar */
+function updateTop(){
+  damageTopEl.textContent = 'Damage: ' + abbrOne(state.damageCurrency);
+  const dpc = getDPC();
+  if (state.multiplier !== 1){
+    perClickTopEl.style.color = 'var(--gold)';
+    perClickTopEl.innerHTML = `Per Click: ${withCommas(dpc.current)} <span style="font-weight:400;color:#000">(${withCommas(dpc.original)})</span>`;
+  } else {
+    perClickTopEl.style.color = '#000';
+    perClickTopEl.textContent = 'Per Click: ' + withCommas(dpc.original);
+  }
+}
+
+/* DPS last 5s */
+function pushDamageSample(){ damageHistory.push({t:Date.now(), v: state.totalDamage}); const cutoff = Date.now() - 6000; while (damageHistory.length && damageHistory[0].t < cutoff) damageHistory.shift(); }
+function computeDPS5s(){ const now=Date.now(); const cutoff = now-5000; let earliest = damageHistory.find(s=>s.t>=cutoff) || damageHistory[0] || {t:now, v: state.totalDamage}; const last = damageHistory[damageHistory.length-1] || {t:now, v: state.totalDamage}; const delta = last.v - earliest.v; const sec = Math.max(1, (last.t - earliest.t)/1000); return Math.floor(delta / sec); }
+
+/* popup spawn */
+function spawnPopupAt(x,y,text,type='hit',{duration=900, critical=false}={}) {
+  ensureArenaRect();
+  const pad = 8;
+  x = Math.max(pad, Math.min(x, arenaRect.width - pad));
+  y = Math.max(pad, Math.min(y, arenaRect.height - pad));
+
+  const p = document.createElement('div');
+  p.className = 'popup' + (critical ? ' crit' : '');
+  p.style.left = (x) + 'px';
+  p.style.top = (y) + 'px';
+  p.textContent = text;
+  if (type === 'hit'){ p.style.color = 'var(--hit-red)'; p.style.animation = `floatUp ${duration}ms forwards`; }
+  else if (type === 'miss'){ p.style.color = 'var(--miss-red)'; p.style.animation = `floatDown ${duration}ms forwards`; }
+  else { p.style.color = '#0b74d1'; p.style.opacity = '0.95'; p.style.animation = `floatUp ${duration}ms forwards`; }
+  popupContainer.appendChild(p);
+  setTimeout(()=> p.remove(), duration + 80);
+}
+
+/* tooltip (hover) */
+let tooltipEl = null;
+function showTooltip(html, clientX, clientY){
+  hideTooltip();
+  tooltipEl = document.createElement('div');
+  tooltipEl.className = 'tooltip';
+  tooltipEl.innerHTML = html;
+  document.body.appendChild(tooltipEl);
+  const pad = 12;
+  let left = clientX + 12;
+  let top = clientY + 12;
+  const rect = tooltipEl.getBoundingClientRect();
+  if (left + rect.width + pad > window.innerWidth) left = window.innerWidth - rect.width - pad;
+  if (top + rect.height + pad > window.innerHeight) top = window.innerHeight - rect.height - pad;
+  tooltipEl.style.left = left + 'px';
+  tooltipEl.style.top = top + 'px';
+}
+function hideTooltip(){ if (tooltipEl){ tooltipEl.remove(); tooltipEl = null; } }
+
+function flashBad(){ arenaInner.parentElement.style.borderColor = '#d13b3b'; setTimeout(()=> arenaInner.parentElement.style.borderColor = '#e6e9ec', 300); }
+function flashHit(){ arenaInner.parentElement.style.boxShadow = '0 0 14px rgba(11,116,209,0.12)'; setTimeout(()=> arenaInner.parentElement.style.boxShadow = '', 160); }
+/* FIXED flashVictim: preserve movement transitions while applying a filter transition */
+function flashVictim(){
+  if (!roachImg) return;
+  // save previous inline transition (so we can restore it)
+  const prevTransition = roachImg.style.transition || '';
+  // keep movement & transform transitions while adding filter transition
+  const moveTrans = 'left 350ms cubic-bezier(.2,.9,.2,1), top 350ms cubic-bezier(.2,.9,.2,1), transform 150ms linear';
+  roachImg.style.transition = 'filter 1.5s ease, ' + moveTrans;
+  roachImg.style.filter = 'sepia(1) saturate(6) hue-rotate(-20deg)';
+  // remove the filter and restore previous inline transition after animation completes
+  setTimeout(()=>{ roachImg.style.filter = ''; roachImg.style.transition = prevTransition; }, 1500);
+}
+
+/* buying helpers */
+function getEffectiveCost(cost){ return state.discountActive ? Math.ceil(cost * 0.9) : cost; }
+
+/* helper: auto-equip highest owned hammer */
+function getHighestOwnedIndex(){
+  const ids = Array.from(state.owned).map(x=>Number(x)).filter(x=>!Number.isNaN(x));
+  if (ids.length === 0) return 0;
+  const highestId = Math.max(...ids);
+  for (let i = hammerProgression.length - 1; i >= 0; i--){ if (hammerProgression[i].id === highestId) return i; }
+  return 0;
+}
+function autoEquipHighestOwned(){
+  const idx = getHighestOwnedIndex();
+  state.equippedIndex = idx;
+  hammerImg.src = hammerProgression[idx].file;
+  applyHammerVisualSize();
+  updateTop();
+}
+
+/* Build Power-Ups (left) */
+function buildPowerUps(){
+  powerUpsListEl.innerHTML = '';
+  powerUps.forEach(p=>{
+    const r = document.createElement('div'); r.className='row';
+    const left = document.createElement('div'); left.style.flex='1'; left.innerHTML = `<div style="font-weight:700">${p.name}</div><div class="muted">${p.desc}</div>`;
+    const st = state[p.id];
+    const btn = document.createElement('button'); btn.className='btn';
+    const currentCost = Math.max(1, Math.floor(p.baseCost * Math.pow(10, st.purchases || 0)));
+    const now = Date.now();
+    if (st.activeUntil && now < st.activeUntil){
+      const remaining = Math.ceil((st.activeUntil - now)/1000);
+      btn.textContent = `Active: ${remaining}s`;
+      btn.disabled = true;
+    } else {
+      btn.textContent = withCommas(getEffectiveCost(currentCost));
+      btn.disabled = false;
+      btn.onclick = ()=>{
+        const cost = getEffectiveCost(currentCost);
+        if (state.damageCurrency >= cost){
+          state.damageCurrency -= cost;
+          st.purchases = (st.purchases || 0) + 1;
+          st.activeUntil = Date.now() + (p.duration || 30000);
+          activatePowerUp(p);
+          buildPowerUps(); updateTop();
+        } else flashBad();
+      };
+    }
+    r.addEventListener('mouseenter', (ev)=>{ const c = (st.activeUntil && Date.now() < st.activeUntil) ? `${Math.ceil((st.activeUntil-Date.now())/1000)}s remaining<br>` : ''; showTooltip(`${c}${p.desc}<br>Base cost: ${withCommas(p.baseCost)}`, ev.clientX, ev.clientY); });
+    r.addEventListener('mousemove', (ev)=>{ if (tooltipEl){ tooltipEl.style.left = (ev.clientX+12)+'px'; tooltipEl.style.top = (ev.clientY+12)+'px'; }});
+    r.addEventListener('mouseleave', hideTooltip);
+    r.appendChild(left); r.appendChild(btn); powerUpsListEl.appendChild(r);
+  });
+}
+
+function activatePowerUp(p){
+  if (p.type === 'mult'){
+    applyMultiplier(2, p.duration);
+    spawnPopupAt(arenaRect ? arenaRect.width - 120 : 20, 28, `Boost x2`, 'info');
+  } else if (p.type === 'frenzy'){
+    startFrenzy(p.duration, p.interval || 250);
+    spawnPopupAt(arenaRect ? arenaRect.width - 120 : 20, 28, `Frenzy`, 'info');
+  } else if (p.type === 'discount'){
+    state.discountActive = true;
+    state.discountClicksRemaining = p.durationClicks || 50;
+    spawnPopupAt(arenaRect ? arenaRect.width - 120 : 20, 28, `Discount activated`, 'info');
+  } else if (p.type === 'forcecrit'){
+    state.forceCrit = true;
+    state[p.id].activeUntil = Date.now() + p.duration;
+    setTimeout(()=>{ state.forceCrit = false; }, p.duration);
+    spawnPopupAt(arenaRect ? arenaRect.width - 120 : 20, 28, `Critical Hit active`, 'info');
+  }
+}
+
+function applyMultiplier(mult, duration){
+  if (state.multiplierTimeout) clearTimeout(state.multiplierTimeout);
+  state.multiplier *= mult;
+  state.multiplierTimeout = setTimeout(()=>{ state.multiplier /= mult; state.multiplierTimeout = null; updateTop(); buildPowerUps(); }, duration);
+  updateTop();
+}
+
+function startFrenzy(duration, intervalMs){
+  if (state.frenzyInterval) clearInterval(state.frenzyInterval);
+  const end = Date.now() + duration;
+  state.frenzyInterval = setInterval(()=>{ if (Date.now() >= end){ clearInterval(state.frenzyInterval); state.frenzyInterval = null; buildPowerUps(); return; } performHit(true); }, intervalMs);
+  buildPowerUps();
+}
+
+/* Build Upgrades (only for equipped hammer) */
+function buildUpgrades(){
+  upgradesListEl.innerHTML = '';
+
+  // global size upgrade
+  const r = document.createElement('div'); r.className='row';
+  const left = document.createElement('div'); left.style.flex='1'; left.textContent = sizeUpgrade.name;
+  const nextCost = sizePurchaseCosts[Math.min(sizeUpgrade.purchases, sizePurchaseCosts.length-1)];
+  const eff = getEffectiveCost(nextCost);
+  const btn = document.createElement('button'); btn.className='btn'; btn.textContent = withCommas(eff);
+  btn.onclick = ()=> {
+    if (state.damageCurrency >= eff){
+      state.damageCurrency -= eff;
+      sizeUpgrade.purchases++;
+      applyHammerVisualSize();
+      updateTop();
+      buildUpgrades();
+      buildHammers();
+    } else flashBad();
+  };
+  r.addEventListener('mouseenter', (ev)=>
+    showTooltip(
+      sizeUpgrade.name +
+      '<br>Each purchase: +10% visual size & +10% of each hammer\'s original DPC<br>Purchased: ' +
+      sizeUpgrade.purchases +
+      '<br>Next cost: ' + withCommas(nextCost),
+      ev.clientX, ev.clientY
+    )
+  );
+
+  r.addEventListener('mousemove', (ev)=>{ if (tooltipEl){ tooltipEl.style.left=(ev.clientX+12)+'px'; tooltipEl.style.top=(ev.clientY+12)+'px'; }});
+  r.addEventListener('mouseleave', hideTooltip);
+  r.appendChild(left); r.appendChild(btn); upgradesListEl.appendChild(r);
+
+  // only show equipped hammer's upgrades
+  const h = hammerProgression[state.equippedIndex];
+  if (!h){
+    const note = document.createElement('div'); note.className='row'; note.innerHTML = '<div style="flex:1;color:var(--muted);font-size:12px">No hammer equipped.</div>';
+    upgradesListEl.appendChild(note);
+    return;
+  }
+
+  const titleRow = document.createElement('div'); titleRow.className = 'row';
+  const titleLeft = document.createElement('div'); titleLeft.style.flex='1';
+  const owned = state.owned.has(h.id);
+  titleLeft.innerHTML = `<div style="font-weight:700">${h.baseName} Upgrades</div><div class="muted">${owned ? 'Unlocked (for equipped hammer)' : 'Locked (buy hammer to unlock)'}</div>`;
+  titleRow.appendChild(titleLeft);
+  upgradesListEl.appendChild(titleRow);
+
+  if (!owned){
+    const note = document.createElement('div'); note.className='row';
+    note.innerHTML = `<div style="flex:1;color:var(--muted);font-size:12px">Purchase the ${h.displayName} to unlock these upgrades.</div>`;
+    upgradesListEl.appendChild(note);
+    return;
+  }
+
+  const hUp = hammerUpgrades[h.id] || { forge:0, density:0, pierce:0, forfeited:false };
+
+  // Forge I-V
+  const forgeRow = document.createElement('div'); forgeRow.className='row';
+  const forgeLeft = document.createElement('div'); forgeLeft.style.flex='1'; forgeLeft.innerHTML = `<div style="font-weight:700">${h.baseName} Forge</div><div class="muted">+50/100/150/200/300% DPC</div>`;
+  const forgeRight = document.createElement('div'); forgeRight.style.display='flex'; forgeRight.style.gap='6px';
+  for (let level=1; level<=5; level++){
+    const btn = document.createElement('button'); btn.className='btn'; btn.style.padding='4px 6px';
+    const levelCost = Math.max(1, Math.floor(h.cost * forgeCostMult[level]));
+    if (hUp.forfeited){ btn.textContent='Forfeited'; btn.disabled=true; }
+    else if (hUp.forge >= level) { btn.textContent='✓'; btn.disabled=true; }
+    else if (level > 1 && hUp.forge < level-1) { btn.textContent='Locked'; btn.disabled=true; }
+    else {
+      btn.textContent = withCommas(getEffectiveCost(levelCost));
+      (function(level, btn, levelCost){ btn.onclick = function(){ const cost = getEffectiveCost(levelCost); if (state.damageCurrency >= cost){ state.damageCurrency -= cost; hUp.forge = level; hammerUpgrades[h.id] = hUp; buildUpgrades(); buildHammers(); updateTop(); } else flashBad(); }; })(level, btn, levelCost);
+    }
+    forgeRight.appendChild(btn);
+  }
+  forgeRow.appendChild(forgeLeft); forgeRow.appendChild(forgeRight); upgradesListEl.appendChild(forgeRow);
+
+  // Density I-III
+  const densityRow = document.createElement('div'); densityRow.className='row';
+  const densityLeft = document.createElement('div'); densityLeft.style.flex='1'; densityLeft.innerHTML = `<div style="font-weight:700">${h.baseName} Density</div><div class="muted">-50/75/90% scuttle movement</div>`;
+  const densityRight = document.createElement('div'); densityRight.style.display='flex'; densityRight.style.gap='6px';
+  for (let level=1; level<=3; level++){
+    const btn = document.createElement('button'); btn.className='btn'; btn.style.padding='4px 6px';
+    const levelCost = Math.max(1, Math.floor(h.cost * densityCostMult[level]));
+    if (hUp.forfeited){ btn.textContent='Forfeited'; btn.disabled=true; }
+    else if (hUp.density >= level) { btn.textContent='✓'; btn.disabled=true; }
+    else if (level > 1 && hUp.density < level-1) { btn.textContent='Locked'; btn.disabled=true; }
+    else {
+      btn.textContent = withCommas(getEffectiveCost(levelCost));
+      (function(level, btn, levelCost){ btn.onclick = function(){ const cost = getEffectiveCost(levelCost); if (state.damageCurrency >= cost){ state.damageCurrency -= cost; hUp.density = level; hammerUpgrades[h.id] = hUp; buildUpgrades(); buildHammers(); updateTop(); } else flashBad(); }; })(level, btn, levelCost);
+    }
+    densityRight.appendChild(btn);
+  }
+  densityRow.appendChild(densityLeft); densityRow.appendChild(densityRight); upgradesListEl.appendChild(densityRow);
+
+  // Pierce I-V
+  const pierceRow = document.createElement('div'); pierceRow.className='row';
+  const pierceLeft = document.createElement('div'); pierceLeft.style.flex='1'; pierceLeft.innerHTML = `<div style="font-weight:700">${h.baseName} Pierce</div><div class="muted">2/3/5/10/25% crit chance (10×)</div>`;
+  const pierceRight = document.createElement('div'); pierceRight.style.display='flex'; pierceRight.style.gap='6px';
+  for (let level=1; level<=5; level++){
+    const btn = document.createElement('button'); btn.className='btn'; btn.style.padding='4px 6px';
+    const levelCost = Math.max(1, Math.floor(h.cost * pierceCostMult[level]));
+    if (hUp.forfeited){ btn.textContent='Forfeited'; btn.disabled=true; }
+    else if (hUp.pierce >= level) { btn.textContent='✓'; btn.disabled=true; }
+    else if (level > 1 && hUp.pierce < level-1) { btn.textContent='Locked'; btn.disabled=true; }
+    else {
+      btn.textContent = withCommas(getEffectiveCost(levelCost));
+      (function(level, btn, levelCost){ btn.onclick = function(){ const cost = getEffectiveCost(levelCost); if (state.damageCurrency >= cost){ state.damageCurrency -= cost; hUp.pierce = level; hammerUpgrades[h.id] = hUp; buildUpgrades(); buildHammers(); updateTop(); } else flashBad(); }; })(level, btn, levelCost);
+    }
+    pierceRight.appendChild(btn);
+  }
+  pierceRow.appendChild(pierceLeft); pierceRow.appendChild(pierceRight); upgradesListEl.appendChild(pierceRow);
+}
+
+/* Build Hammers half (right bottom) -- robust fix applied here */
+function buildHammers(){
+  hammersListEl.innerHTML = '';
+
+  // compute highest owned safely (handles empty set / string IDs)
+  const ownedIds = Array.from(state.owned).map(x => Number(x)).filter(x => !Number.isNaN(x));
+  const highestOwned = ownedIds.length ? Math.max(...ownedIds) : 0;
+
+  hammerProgression.forEach((h, idx)=>{
+    const r = document.createElement('div'); r.className='row';
+    const left = document.createElement('div'); left.style.flex='1';
+    const icon = document.createElement('img'); icon.src = h.file; icon.className='hammer-icon'; icon.alt = h.displayName;
+    const meta = document.createElement('div'); meta.className='hammer-row';
+    meta.style.alignItems='center';
+    const nameEl = document.createElement('div'); nameEl.style.marginLeft='4px'; nameEl.innerHTML = `<div style="font-weight:700">${h.displayName}</div><div class="muted">DPC ${withCommas(computeDisplayDPC(idx))}</div>`;
+    meta.appendChild(icon); meta.appendChild(nameEl);
+    left.appendChild(meta);
+
+    const slot = document.createElement('div'); slot.style.display='flex'; slot.style.flexDirection='column'; slot.style.alignItems='flex-end'; slot.style.gap='6px';
+
+    const owned = state.owned.has(h.id);
+
+    if (owned){
+      const equipBtn = document.createElement('button'); equipBtn.className='btn'; equipBtn.textContent = state.equippedIndex === idx ? 'Equipped' : 'Equip';
+      equipBtn.disabled = (state.equippedIndex === idx);
+      equipBtn.onclick = ()=>{ state.equippedIndex = idx; hammerImg.src = h.file; applyHammerVisualSize(); updateTop(); buildHammers(); buildUpgrades(); };
+      slot.appendChild(equipBtn);
+    } else {
+      if (h.id <= highestOwned){
+        // lower-tier (or same id) but not owned -> unavailable (this communicates the rule)
+        const locked = document.createElement('button'); locked.className='btn'; locked.textContent = 'Unavailable'; locked.disabled = true; slot.appendChild(locked);
+      } else {
+        // show buy button for strictly higher tiers (use fallback if cost is zero)
+        const fallback = Math.max(10, Math.floor(h.baseDamageOriginal * 10));
+        const displayCost = (typeof h.cost === 'number' && h.cost > 0) ? Math.floor(h.cost) : fallback;
+        const costBtn = document.createElement('button'); costBtn.className='btn'; costBtn.textContent = withCommas(getEffectiveCost(displayCost));
+        costBtn.onclick = ()=> {
+          const cost = getEffectiveCost(displayCost);
+          if (state.damageCurrency >= cost){
+            state.damageCurrency -= cost;
+            state.owned.add(h.id);
+            // auto-equip highest tier owned
+            autoEquipHighestOwned();
+            hammerImg.src = hammerProgression[state.equippedIndex].file;
+            applyHammerVisualSize();
+            updateTop();
+            // forfeit lower-hammer upgrades
+            for (const otherId in hammerUpgrades){
+              const oid = parseInt(otherId,10);
+              if (oid < h.id){
+                hammerUpgrades[oid].forfeited = true;
+              }
+            }
+            // init new hammer's upgrades
+            hammerUpgrades[h.id] = { forge:0, density:0, pierce:0, forfeited:false };
+
+            buildHammers(); buildPowerUps(); buildUpgrades(); updateTop();
+          } else flashBad();
+        };
+        slot.appendChild(costBtn);
+      }
+    }
+
+    r.appendChild(left); r.appendChild(slot);
+    hammersListEl.appendChild(r);
+  });
+}
+
+/* Build stats */
+function buildStats(){
+  statsListEl.innerHTML = '';
+  const wrapper = document.createElement('div'); wrapper.className = 'list';
+  const items = [
+    `Total Damage Dealt: ${withCommas(state.totalDamage)}`,
+    `DPS (last 5s): ${withCommas(computeDPS5s())}`,
+    `Cockroaches Smashed (clicks): ${withCommas(state.clicksTotal)}`,
+    `Hits: ${withCommas(state.hits)}`,
+    `Misses: ${withCommas(state.misses)}`,
+    `Hit/Miss Ratio: ${withCommas(state.hits)}:${withCommas(state.misses)} (${Math.floor(state.clicksTotal>0 ? (state.hits/state.clicksTotal*100) : 0)}%)`,
+    `Discount Active: ${state.discountActive ? 'Yes ('+state.discountClicksRemaining+' clicks left)' : 'No'}`
+  ];
+  items.forEach(it => { const row=document.createElement('div'); row.className='row'; row.innerHTML = `<div style="flex:1">${it}</div>`; wrapper.appendChild(row); });
+  statsListEl.appendChild(wrapper);
+}
+
+/* Apply hammer visual size */
+function applyHammerVisualSize(){
+  ensureArenaRect();
+  const baseline = Math.max(12, Math.round(arenaRect.width * 0.10));
+  const scale = 1 + 0.10 * (sizeUpgrade.purchases);
+  const width = Math.round(baseline * scale);
+  hammerImg.style.width = width + 'px';
+  const natW = hammerImg.naturalWidth || width;
+  const natH = hammerImg.naturalHeight || width;
+  hammerSize.width = width;
+  hammerSize.height = Math.max(8, Math.round(natH * (width / natW)));
+  hammerImg.style.height = hammerSize.height + 'px';
+}
+
+/* Arena movement and click handling */
+function onArenaMove(e){
+  ensureArenaRect();
+  const x = e.clientX - arenaRect.left;
+  const y = e.clientY - arenaRect.top;
+  const left = x - hammerSize.width;
+  const top  = y - hammerSize.height * 0.5;
+  hammerImg.style.left = clamp(left, 0, Math.max(0, arenaRect.width - hammerSize.width)) + 'px';
+  hammerImg.style.top  = clamp(top, 0, Math.max(0, arenaRect.height - hammerSize.height)) + 'px';
+}
+
+function onArenaClick(e){
+  ensureArenaRect();
+  hammerImg.classList.remove('rest'); hammerImg.classList.add('down'); void hammerImg.offsetWidth;
+  requestAnimationFrame(()=>{ hammerImg.classList.remove('down'); hammerImg.classList.add('rest'); });
+
+  const clickX = e.clientX - arenaRect.left;
+  const clickY = e.clientY - arenaRect.top;
+  state.clicksTotal++;
+
+  if (state.discountActive){
+    state.discountClicksRemaining--;
+    if (state.discountClicksRemaining <= 0){ state.discountActive = false; state.discountClicksRemaining = 0; }
+  }
+
+  const rbox = roachImg.getBoundingClientRect();
+  const relLeft = rbox.left - arenaRect.left;
+  const relTop = rbox.top - arenaRect.top;
+  const relRight = relLeft + roachSize.width;
+  const relBottom = relTop + roachSize.height;
+  const hit = (clickX >= relLeft && clickX <= relRight && clickY >= relTop && clickY <= relBottom);
+
+  if (hit){
+    state.hits++;
+    performHit(false, clickX, clickY);
+  } else {
+    state.misses++;
+    spawnPopupAt(clickX, clickY, '+0', 'miss');
+    roachImg.style.transform = 'translateY(-6px)';
+    setTimeout(()=> roachImg.style.transform = '', 120);
+  }
+}
+
+/* perform hit: handle crits, damage, popups, movement */
+function performHit(isAuto=false, clickX=null, clickY=null){
+  const dpcBaseObj = getDPC();
+  let damageToApply = dpcBaseObj.current;
+
+  const equippedHammerId = hammerProgression[state.equippedIndex].id;
+  const pierceLevel = hammerUpgrades[equippedHammerId] ? hammerUpgrades[equippedHammerId].pierce : 0;
+  const piercePct = pierceChance[pierceLevel] || 0;
+  const now = Date.now();
+  const forceCritActive = state.forceCrit || (state['critboost'] && state['critboost'].activeUntil && now < state['critboost'].activeUntil);
+  const rand = Math.random() * 100;
+  const isCrit = forceCritActive || (rand < piercePct);
+
+  if (isCrit){ damageToApply = damageToApply * 10; flashVictim(); }
+
+  state.totalDamage += damageToApply;
+  state.damageCurrency += damageToApply;
+  pushDamageSample();
+
+  ensureArenaRect();
+  const rbox = roachImg.getBoundingClientRect();
+  const relLeft = rbox.left - arenaRect.left;
+  const relTop = rbox.top - arenaRect.top;
+  const rcx = relLeft + roachSize.width/2;
+  const rcy = relTop + roachSize.height/2;
+  spawnPopupAt(rcx, rcy, '+' + abbrThree(damageToApply), 'hit', { duration: 900, critical: isCrit });
+
+  if (clickX === null || clickY === null) moveRoachRandom();
+  else moveRoachWithinHalf(clickX, clickY, equippedHammerId);
+
+  flashHit();
+  updateTop();
+}
+
+function moveRoachRandom(){
+  ensureArenaRect();
+  const margin = Math.max(8, Math.round(Math.min(arenaRect.width, arenaRect.height) * 0.04));
+  const maxX = Math.max(0, arenaRect.width - roachSize.width - margin);
+  const maxY = Math.max(0, arenaRect.height - roachSize.height - margin);
+  const left = clamp(Math.random() * maxX, margin, Math.max(margin, maxX));
+  const top  = clamp(Math.random() * maxY, margin, Math.max(margin, maxY));
+  roachImg.style.left = left + 'px';
+  roachImg.style.top  = top + 'px';
+  roachImg.style.transform = Math.random()>0.5 ? 'scaleX(1)' : 'scaleX(-1)';
+}
+
+function moveRoachWithinHalf(clickX, clickY, hammerId){
+  ensureArenaRect();
+  const radius = Math.min(arenaRect.width, arenaRect.height) / 2;
+  const ang = Math.random() * Math.PI * 2;
+  let dist = Math.random() * radius;
+  const densityLevel = hammerUpgrades[hammerId] ? hammerUpgrades[hammerId].density : 0;
+  const densityReduction = densityMultipliers[densityLevel] || 0;
+  dist = dist * (1 - densityReduction);
+
+  let tx = clickX + Math.cos(ang) * dist;
+  let ty = clickY + Math.sin(ang) * dist;
+  const margin = Math.max(8, Math.round(Math.min(arenaRect.width, arenaRect.height) * 0.04));
+  const minCx = roachSize.width/2 + margin;
+  const minCy = roachSize.height/2 + margin;
+  const maxCx = arenaRect.width - roachSize.width/2 - margin;
+  const maxCy = arenaRect.height - roachSize.height/2 - margin;
+  tx = clamp(tx, minCx, maxCx); ty = clamp(ty, minCy, maxCy);
+  roachImg.style.left = (tx - roachSize.width/2) + 'px';
+  roachImg.style.top  = (ty - roachSize.height/2) + 'px';
+  roachImg.style.transform = Math.random()>0.5 ? 'scaleX(1)' : 'scaleX(-1)';
+}
+
+/* helpers */
+function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+
+/* Save/Export/Import */
+function saveToLocal(){
+  const save = {
+    damageCurrency: state.damageCurrency,
+    totalDamage: state.totalDamage,
+    equippedIndex: state.equippedIndex,
+    owned: Array.from(state.owned),
+    permanentDamageBonus: state.permanentDamageBonus,
+    sizePurchases: sizeUpgrade.purchases,
+    discountActive: state.discountActive,
+    discountClicksRemaining: state.discountClicksRemaining,
+    clicksTotal: state.clicksTotal,
+    hits: state.hits,
+    misses: state.misses,
+    hammerUpgrades: hammerUpgrades,
+    powerStates: powerUps.reduce((acc,p)=>{ acc[p.id] = state[p.id]; return acc; }, {})
+  };
+  localStorage.setItem('smashRoachSave', JSON.stringify(save));
+  alert('Saved locally.');
+}
+function exportSaveAsFile(){
+  const save = localStorage.getItem('smashRoachSave') || JSON.stringify({}); 
+  const blob = new Blob([save], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'smashRoachSave.json'; a.click();
+  URL.revokeObjectURL(url);
+}
+function importFromJSON(jsonStr){
+  try{
+    const s = JSON.parse(jsonStr);
+    state.damageCurrency = s.damageCurrency || 0;
+    state.totalDamage = s.totalDamage || 0;
+    state.equippedIndex = s.equippedIndex || 0;
+    state.owned = new Set(s.owned || [1]);
+    state.permanentDamageBonus = s.permanentDamageBonus || 0;
+    sizeUpgrade.purchases = s.sizePurchases || 0;
+    state.discountActive = s.discountActive || false;
+    state.discountClicksRemaining = s.discountClicksRemaining || 0;
+    state.clicksTotal = s.clicksTotal || 0;
+    state.hits = s.hits || 0;
+    state.misses = s.misses || 0;
+    if (s.hammerUpgrades){
+      for (const id in s.hammerUpgrades) hammerUpgrades[id] = s.hammerUpgrades[id];
+    }
+    if (s.powerStates){
+      for (const id in s.powerStates) state[id] = s.powerStates[id];
+    }
+    hammerImg.src = hammerProgression[state.equippedIndex].file;
+    applyHammerVisualSize();
+    updateTop();
+    buildPowerUps(); buildUpgrades(); buildHammers(); buildStats();
+    alert('Imported.');
+  }catch(err){
+    alert('Import failed: invalid JSON');
+  }
+}
+
+/* init */
+function init(){
+  ensureArenaRect();
+
+  hammerImg.onload = ()=>{ applyHammerVisualSize(); hammerImg.classList.add('rest'); hammerImg.style.left = Math.round(arenaRect.width/2) + 'px'; hammerImg.style.top = Math.round(arenaRect.height/2) + 'px'; };
+  roachImg.onload = ()=>{
+    ensureArenaRect();
+    const approx = Math.max(48, Math.min(140, Math.round(arenaRect.width * 0.12)));
+    roachImg.style.width = approx + 'px';
+    const natW = roachImg.naturalWidth || approx;
+    const natH = roachImg.naturalHeight || approx;
+    roachSize.width = approx;
+    roachSize.height = Math.max(28, Math.round(natH * (approx / natW)));
+    roachImg.style.height = roachSize.height + 'px';
+    moveRoachRandom();
+  };
+
+  // ensure highest owned is equipped on start
+  autoEquipHighestOwned();
+  hammerImg.src = hammerProgression[state.equippedIndex].file;
+
+  arenaInner.addEventListener('mousemove', onArenaMove);
+  arenaInner.addEventListener('click', onArenaClick);
+  window.addEventListener('resize', ()=>{ ensureArenaRect(); applyHammerVisualSize(); moveRoachRandom(); });
+
+  tabShop.onclick = ()=>{ tabShop.classList.add('active'); tabStats.classList.remove('active'); tabSave.classList.remove('active'); shopArea.style.display='flex'; statsArea.style.display='none'; saveArea.style.display='none'; };
+  tabStats.onclick = ()=>{ tabStats.classList.add('active'); tabShop.classList.remove('active'); tabSave.classList.remove('active'); shopArea.style.display='none'; statsArea.style.display='block'; saveArea.style.display='none'; };
+  tabSave.onclick = ()=>{ tabSave.classList.add('active'); tabShop.classList.remove('active'); tabStats.classList.remove('active'); shopArea.style.display='none'; statsArea.style.display='none'; saveArea.style.display='block'; };
+
+  document.getElementById('btnSave').addEventListener('click', ()=>{ saveToLocal(); });
+  document.getElementById('btnExport').addEventListener('click', ()=>{ saveToLocal(); exportSaveAsFile(); });
+  document.getElementById('btnImportToggle').addEventListener('click', ()=>{ const b = document.getElementById('importBox'); b.style.display = b.style.display === 'block' ? 'none' : 'block'; });
+  document.getElementById('btnDoImport').addEventListener('click', ()=>{ const txt = document.getElementById('importData').value; importFromJSON(txt); });
+
+  buildPowerUps();
+  buildUpgrades();
+  buildHammers();
+  buildStats();
+  updateTop();
+
+  setInterval(()=>{ buildStats(); updateTop(); buildPowerUps(); buildUpgrades(); }, 1000);
+}
+
+document.addEventListener('DOMContentLoaded', init);
+
+window.__smash = { state, hammerProgression, hammerUpgrades, computeDPS5s: computeDPS5s };
+</script>
+</body>
+</html>
